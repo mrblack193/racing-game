@@ -26,13 +26,40 @@ function racingLineOffset(track, car) {
 }
 
 // Speed the upcoming corners allow: sqrt(lateral grip / curvature).
+// Personality moves the braking point: aggressive drivers brake
+// late, smooth drivers brake early and roll through.
 function cornerSpeedLimit(track, car, skill) {
   const speed = carSpeed(car);
   const lookahead = 120 + speed * 1.15;
   const worst = maxCurvatureAhead(track, car.trackIndex, lookahead);
   if (worst < 0.0004) return car.spec.topSpeed;
-  const latGrip = 560 * skill;
+  const style = car.driver.style || 'smooth';
+  const brakeFactor = style === 'aggressive' ? 1.07 : style === 'erratic' ? 1.02 : 0.96;
+  const latGrip = 560 * skill * brakeFactor;
   return clamp(Math.sqrt(latGrip / worst), 95, car.spec.topSpeed);
+}
+
+// Whether this driver spends nitro now: on straights, harder when
+// chasing, in bursts for the erratic ones.
+function wantsBoost(car, track, race, worstCurvature) {
+  if (car.boost < 0.18 || !car.onTrack) return false;
+  const style = car.driver.style || 'smooth';
+  const eagerness = car.driver.boostEagerness ?? 0.5;
+  const straight = worstCurvature < 0.0028;
+  if (style === 'smooth') return straight && car.boost > 0.55;
+  if (style === 'erratic') {
+    const burst = Math.sin(race.time * 0.9 + car.wanderPhase * 7) > 0.25;
+    return straight && burst && car.boost > 0.3;
+  }
+  // Aggressive: boost on any straight-ish road, sooner when close
+  // behind another car and hunting an overtake.
+  let hunting = false;
+  for (const other of race.cars) {
+    if (other === car) continue;
+    const aheadBy = other.progress - car.progress;
+    if (aheadBy > 0 && aheadBy < 260) hunting = true;
+  }
+  return worstCurvature < 0.004 && car.boost > (hunting ? 0.2 : 0.45) && eagerness > 0.4;
 }
 
 // Rubber-banding: trailing drivers find a few percent, leaders give a
@@ -47,6 +74,10 @@ export function computeAiInput(car, track, race, dt) {
   const speed = carSpeed(car);
   const lookahead = 70 + speed * 0.55;
   let lateralTarget = racingLineOffset(track, car) + car.lineBias;
+  // Erratic drivers wander across the road; smooth ones hold a line.
+  if (car.driver.style === 'erratic') {
+    lateralTarget += Math.sin(race.time * 0.7 + car.wanderPhase * 11) * 30;
+  }
 
   // Traffic: if a car sits just ahead on our line, step around it.
   for (const other of race.cars) {
@@ -73,7 +104,13 @@ export function computeAiInput(car, track, race, dt) {
 
   // Occasional handbrake flick into the tightest hairpins, for show.
   const handbrake = Math.abs(steer) > 0.85 && speed > targetSpeed * 1.12 && car.driver.aggression > 0.6;
-  return { steer, throttle, brake, handbrake };
+
+  // Nitro on the straights; while boosting the target speed rises
+  // so the driver keeps the throttle pinned.
+  const worst = maxCurvatureAhead(track, car.trackIndex, 160 + speed * 0.8);
+  const boost = throttle > 0 && brake === 0 && wantsBoost(car, track, race, worst);
+  if (boost) throttle = 1;
+  return { steer, throttle, brake, handbrake, boost };
 }
 
 // The demo driver used for attract mode and screenshots: the same brain

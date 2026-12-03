@@ -46,9 +46,11 @@ export class Input {
     const w = window.innerWidth;
     const h = window.innerHeight;
     if (!down) {
-      this.touch = { steer: 0, throttle: 0, brake: 0 };
+      this.touch = { steer: 0, throttle: 0, brake: 0, boost: false };
       return;
     }
+    // Top-right corner is the touch nitro button.
+    if (e.clientY < h * 0.3 && e.clientX > w * 0.78) this.touch.boost = true;
     if (e.clientY > h * 0.55) {
       if (e.clientX < w * 0.22) this.touch.steer = -1;
       else if (e.clientX < w * 0.44) this.touch.steer = 1;
@@ -72,11 +74,13 @@ export class Input {
     let throttle = 0;
     let brake = 0;
     let handbrake = false;
+    let boost = false;
     if (this.keys.has('arrowleft') || this.keys.has('a')) steer -= 1;
     if (this.keys.has('arrowright') || this.keys.has('d')) steer += 1;
     if (this.keys.has('arrowup') || this.keys.has('w')) throttle = 1;
     if (this.keys.has('arrowdown') || this.keys.has('s')) brake = 1;
     if (this.keys.has(' ')) handbrake = true;
+    if (this.keys.has('shift') || this.keys.has('e')) boost = true;
     if (this.pointer.down && carScreen) {
       const dx = this.pointer.x - carScreen.x;
       const dy = this.pointer.y - carScreen.y;
@@ -91,6 +95,7 @@ export class Input {
     if (this.touch.steer !== 0) steer = this.touch.steer;
     throttle = Math.max(throttle, this.touch.throttle);
     brake = Math.max(brake, this.touch.brake);
-    return { steer, throttle, brake, handbrake };
+    if (this.touch.boost) boost = true;
+    return { steer, throttle, brake, handbrake, boost };
   }
 }

@@ -2,7 +2,10 @@
 // breaks into a visible drift under the handbrake, off-track drag and
 // barrier scrapes. Pure simulation — rendering reads the state it leaves.
 
-import { TRACK_WIDTH, RUNOFF_WIDTH, CAR_RADIUS } from './config.js';
+import {
+  TRACK_WIDTH, RUNOFF_WIDTH, CAR_RADIUS,
+  BOOST_MAX, BOOST_DRAIN, BOOST_DRIFT_FILL, BOOST_TOP_SPEED_FACTOR, BOOST_ACCEL,
+} from './config.js';
 import { nearestOnTrack } from './tracks.js';
 
 export function createCar(spec, driver) {
@@ -19,6 +22,9 @@ export function createCar(spec, driver) {
     onTrack: true,
     driftAmount: 0,
     scrapeFlash: 0,
+    boost: 0.35, // nitro meter, 0..1 — a taste at the start
+    boosting: false,
+    padCooldown: 0,
     lapsCompleted: 0,
     sector: 0,
     progress: 0,
@@ -44,7 +50,7 @@ function clamp(value, lo, hi) {
 // handbrake} with steer/throttle/brake in -1..1 / 0..1 ranges.
 // Returns events the caller turns into particles and sound.
 export function stepCarPhysics(car, input, dt, track, locked) {
-  const events = { drifting: false, scraped: false, offTrack: false };
+  const events = { drifting: false, scraped: false, offTrack: false, boosting: false };
   const spec = car.spec;
   const fx = Math.cos(car.heading);
   const fy = Math.sin(car.heading);
@@ -62,6 +68,15 @@ export function stepCarPhysics(car, input, dt, track, locked) {
       const push = spec.accel * input.throttle * (1 - clamp(forwardSpeed / spec.topSpeed, 0, 1) * 0.85);
       car.vx += fx * push * dt;
       car.vy += fy * push * dt;
+    }
+    // Nitro: holding boost with meter to spend adds thrust past the
+    // normal ceiling. It only bites while accelerating on the road.
+    car.boosting = !!(input.boost && car.boost > 0.02 && input.throttle > 0 && forwardSpeed > 20);
+    if (car.boosting) {
+      car.boost = Math.max(0, car.boost - BOOST_DRAIN * dt);
+      car.vx += fx * BOOST_ACCEL * dt;
+      car.vy += fy * BOOST_ACCEL * dt;
+      events.boosting = true;
     }
     if (input.brake > 0) {
       if (forwardSpeed > 8) {
@@ -89,6 +104,11 @@ export function stepCarPhysics(car, input, dt, track, locked) {
   car.vy = nfy * fwd + latY * kept;
   car.driftAmount = clamp(lateralSpeed / 190, 0, 1);
   events.drifting = lateralSpeed > 55 && speed > 90;
+  // Clean drifting charges the nitro meter — risk pays in speed.
+  if (events.drifting && !locked && car.onTrack) {
+    car.boost = Math.min(BOOST_MAX, car.boost + BOOST_DRIFT_FILL * car.driftAmount * dt);
+  }
+  car.padCooldown = Math.max(0, car.padCooldown - dt);
   if (input.handbrake && !locked) {
     car.vx *= Math.exp(-0.55 * dt);
     car.vy *= Math.exp(-0.55 * dt);
@@ -99,7 +119,8 @@ export function stepCarPhysics(car, input, dt, track, locked) {
   car.vx *= Math.exp(-drag * dt);
   car.vy *= Math.exp(-drag * dt);
   const newSpeed = carSpeed(car);
-  const ceiling = car.onTrack ? spec.topSpeed : spec.topSpeed * 0.52;
+  const boostedTop = spec.topSpeed * BOOST_TOP_SPEED_FACTOR;
+  const ceiling = car.onTrack ? (car.boosting ? boostedTop : spec.topSpeed) : spec.topSpeed * 0.52;
   if (newSpeed > ceiling) {
     car.vx *= ceiling / newSpeed;
     car.vy *= ceiling / newSpeed;

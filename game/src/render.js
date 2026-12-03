@@ -5,16 +5,7 @@
 import { TRACK_WIDTH, RUNOFF_WIDTH } from './config.js';
 import { sampleAt } from './tracks.js';
 import { drawParticles } from './particles.js';
-
-function seededRandom(seed) {
-  let a = seed >>> 0;
-  return function next() {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { buildScenery, paintScenery, paintGrandstand } from './scenery.js';
 
 function strokeCenterline(ctx, track, width, style) {
   ctx.strokeStyle = style;
@@ -30,11 +21,12 @@ function strokeCenterline(ctx, track, width, style) {
 }
 
 function paintKerbs(ctx, track) {
+  const theme = track.def.theme;
   const half = TRACK_WIDTH / 2;
   for (let i = 0; i < track.count; i += 6) {
     const a = sampleAt(track, i);
     const b = sampleAt(track, i + 6);
-    ctx.fillStyle = (i / 6) % 2 === 0 ? '#d64545' : '#f4f6f8';
+    ctx.fillStyle = (i / 6) % 2 === 0 ? theme.kerbA : theme.kerbB;
     for (const side of [-1, 1]) {
       ctx.beginPath();
       ctx.moveTo(a.x + a.nx * side * half, a.y + a.ny * side * half);
@@ -74,9 +66,9 @@ function paintStartLine(ctx, track) {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(Math.atan2(p.ty, p.tx));
-  ctx.fillStyle = '#1d2733';
+  ctx.fillStyle = track.def.theme.banner;
   ctx.fillRect(-9, -half - 26, 18, TRACK_WIDTH + 52);
-  ctx.fillStyle = '#ffd43b';
+  ctx.fillStyle = track.def.theme.bannerText;
   ctx.font = 'bold 15px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.save();
@@ -86,55 +78,42 @@ function paintStartLine(ctx, track) {
   ctx.restore();
 }
 
-function paintDecorations(ctx, track) {
-  const rng = seededRandom(track.def.id.length * 7919 + 13);
-  // Mown stripes on the infield grass.
-  ctx.fillStyle = 'rgba(255,255,255,0.045)';
-  for (let x = 0; x < track.world.width; x += 160) ctx.fillRect(x, 0, 80, track.world.height);
-  // Trees and flower beds away from the asphalt.
-  for (let i = 0; i < 260; i++) {
-    const x = rng() * track.world.width;
-    const y = rng() * track.world.height;
-    let clear = true;
-    for (let j = 0; j < track.count; j += 18) {
-      const p = track.samples[j];
-      if (Math.hypot(p.x - x, p.y - y) < TRACK_WIDTH / 2 + RUNOFF_WIDTH + 26) { clear = false; break; }
-    }
-    if (!clear) continue;
-    if (rng() < 0.72) {
-      const r = 12 + rng() * 16;
-      ctx.fillStyle = 'rgba(0,0,0,0.18)';
-      ctx.beginPath(); ctx.arc(x + 4, y + 5, r, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = rng() < 0.5 ? '#2f7d3c' : '#3c9950';
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.14)';
-      ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.45, 0, Math.PI * 2); ctx.fill();
-    } else {
-      const hues = ['#ff8fab', '#ffd43b', '#e599f7', '#ffa8a8'];
-      ctx.fillStyle = hues[Math.floor(rng() * hues.length)];
-      for (let k = 0; k < 7; k++) {
-        ctx.beginPath();
-        ctx.arc(x + (rng() - 0.5) * 34, y + (rng() - 0.5) * 34, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+// Themed ground: mown stripes by day, city blocks grid at night,
+// wind streaks in the desert — subtle texture under the scenery.
+function paintGround(ctx, track) {
+  const theme = track.def.theme;
+  ctx.fillStyle = theme.ground;
+  ctx.fillRect(0, 0, track.world.width, track.world.height);
+  ctx.fillStyle = theme.groundAlt;
+  if (theme.kind === 'night') {
+    for (let x = 0; x < track.world.width; x += 190) ctx.fillRect(x, 0, 3, track.world.height);
+    for (let y = 0; y < track.world.height; y += 190) ctx.fillRect(0, y, track.world.width, 3);
+  } else if (theme.kind === 'desert') {
+    for (let y = 0; y < track.world.height; y += 130) ctx.fillRect(0, y, track.world.width, 46);
+  } else {
+    for (let x = 0; x < track.world.width; x += 160) ctx.fillRect(x, 0, 80, track.world.height);
   }
-  // Grandstand beside the start straight.
-  const p = track.samples[0];
-  const gx = p.x + p.nx * (TRACK_WIDTH / 2 + RUNOFF_WIDTH + 60);
-  const gy = p.y + p.ny * (TRACK_WIDTH / 2 + RUNOFF_WIDTH + 60);
-  ctx.save();
-  ctx.translate(gx, gy);
-  ctx.rotate(Math.atan2(p.ty, p.tx));
-  ctx.fillStyle = '#39424e';
-  ctx.fillRect(-90, -26, 180, 52);
-  ctx.fillStyle = '#e9ecef';
-  ctx.fillRect(-90, -26, 180, 10);
-  for (let i = 0; i < 90; i++) {
-    ctx.fillStyle = ['#ffd43b', '#ff8787', '#74c0fc', '#b2f2bb'][i % 4];
-    ctx.fillRect(-84 + (i % 30) * 5.6, -12 + Math.floor(i / 30) * 12, 3.4, 3.4);
+}
+
+// Nitro pads: glowing chevrons painted on the straights.
+function paintBoostPads(ctx, track) {
+  for (const pad of track.pads) {
+    ctx.save();
+    ctx.translate(pad.x, pad.y);
+    ctx.rotate(Math.atan2(pad.ty, pad.tx));
+    ctx.fillStyle = 'rgba(34,211,238,0.85)';
+    for (let i = 0; i < 3; i++) {
+      const x = -26 + i * 20;
+      ctx.beginPath();
+      ctx.moveTo(x, -34);
+      ctx.lineTo(x + 16, 0);
+      ctx.lineTo(x, 34);
+      ctx.lineTo(x + 7, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
-  ctx.restore();
 }
 
 export function buildTrackCanvas(track) {
@@ -142,14 +121,24 @@ export function buildTrackCanvas(track) {
   canvas.width = track.world.width;
   canvas.height = track.world.height;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#3f9142';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  paintDecorations(ctx, track);
-  // Runoff apron, then kerbs, then the asphalt itself.
-  strokeCenterline(ctx, track, TRACK_WIDTH + RUNOFF_WIDTH * 2, '#c9b18c');
+  const theme = track.def.theme;
+  paintGround(ctx, track);
+  paintScenery(ctx, buildScenery(track), theme.kind);
+  paintGrandstand(ctx, track);
+  // Runoff apron, then kerbs, then the asphalt itself. Night
+  // circuits get a glowing edge under the kerbs.
+  strokeCenterline(ctx, track, TRACK_WIDTH + RUNOFF_WIDTH * 2, theme.runoff);
+  if (theme.edgeGlow) {
+    ctx.save();
+    ctx.shadowColor = theme.edgeGlow;
+    ctx.shadowBlur = 18;
+    strokeCenterline(ctx, track, TRACK_WIDTH + 16, theme.edgeGlow);
+    ctx.restore();
+  }
   paintKerbs(ctx, track);
-  strokeCenterline(ctx, track, TRACK_WIDTH, '#3a3f47');
-  strokeCenterline(ctx, track, TRACK_WIDTH - 26, '#424854');
+  strokeCenterline(ctx, track, TRACK_WIDTH, theme.asphalt);
+  strokeCenterline(ctx, track, TRACK_WIDTH - 26, theme.asphaltInner);
+  paintBoostPads(ctx, track);
   // Dashed center guide, faint.
   ctx.strokeStyle = 'rgba(255,255,255,0.16)';
   ctx.lineWidth = 3;
@@ -262,8 +251,29 @@ export function computeCamera(race, view) {
   return { x: camX, y: camY };
 }
 
+// Headlight cones for night racing: a soft wedge of light ahead
+// of every car, brighter for the player.
+function drawHeadlights(ctx, race) {
+  for (const car of race.cars) {
+    const fx = Math.cos(car.heading);
+    const fy = Math.sin(car.heading);
+    const reach = car.isPlayer ? 230 : 180;
+    const grad = ctx.createRadialGradient(car.x, car.y, 8, car.x + fx * reach * 0.6, car.y + fy * reach * 0.6, reach);
+    grad.addColorStop(0, 'rgba(255,240,190,0.34)');
+    grad.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(car.x, car.y);
+    const spread = 0.42;
+    ctx.lineTo(car.x + Math.cos(car.heading - spread) * reach, car.y + Math.sin(car.heading - spread) * reach);
+    ctx.lineTo(car.x + Math.cos(car.heading + spread) * reach, car.y + Math.sin(car.heading + spread) * reach);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
 export function drawScene(ctx, race, trackCanvas, skidCanvas, particles, camera, view, shake) {
-  ctx.fillStyle = '#2c6e31';
+  ctx.fillStyle = race.track.def.theme.groundAlt;
   ctx.fillRect(0, 0, view.width, view.height);
   ctx.save();
   const shX = shake > 0 ? (Math.random() - 0.5) * shake * 9 : 0;
@@ -272,6 +282,7 @@ export function drawScene(ctx, race, trackCanvas, skidCanvas, particles, camera,
   ctx.drawImage(trackCanvas, 0, 0);
   ctx.drawImage(skidCanvas, 0, 0);
   drawParticles(ctx, particles);
+  if (race.track.def.theme.kind === 'night') drawHeadlights(ctx, race);
   const sorted = [...race.cars].sort((a, b) => a.y - b.y);
   for (const car of sorted) drawCar(ctx, car);
   ctx.restore();
@@ -281,7 +292,7 @@ export function drawScene(ctx, race, trackCanvas, skidCanvas, particles, camera,
 // Radial streaks at the frame edge sell speed without touching the road.
 function drawSpeedStreaks(ctx, race, view) {
   const speed = Math.hypot(race.player.vx, race.player.vy);
-  const intensity = Math.max(0, (speed - 300) / 220);
+  const intensity = Math.max(0, (speed - 300) / 220) + (race.player.boosting ? 0.7 : 0);
   if (intensity <= 0) return;
   ctx.strokeStyle = `rgba(255,255,255,${0.16 * intensity})`;
   ctx.lineWidth = 2;

@@ -13,6 +13,24 @@ function push(field, particle) {
   field.list.push(particle);
 }
 
+// Nitro exhaust: short blue-white flames trailing a boosting car.
+export function spawnBoostFlame(field, car) {
+  const fx = Math.cos(car.heading);
+  const fy = Math.sin(car.heading);
+  for (let i = 0; i < 3; i++) {
+    push(field, {
+      kind: 'flame',
+      x: car.x - fx * 22 + (Math.random() - 0.5) * 6,
+      y: car.y - fy * 22 + (Math.random() - 0.5) * 6,
+      vx: -fx * (140 + Math.random() * 120) + car.vx * 0.3,
+      vy: -fy * (140 + Math.random() * 120) + car.vy * 0.3,
+      life: 0.16 + Math.random() * 0.14,
+      age: 0,
+      size: 5 + Math.random() * 6,
+    });
+  }
+}
+
 export function spawnDust(field, x, y, vx, vy, amount) {
   for (let i = 0; i < amount; i++) {
     push(field, {
@@ -73,7 +91,12 @@ export function updateParticles(field, dt) {
 export function drawParticles(ctx, field) {
   for (const p of field.list) {
     const t = 1 - p.age / p.life;
-    if (p.kind === 'spark') {
+    if (p.kind === 'flame') {
+      ctx.fillStyle = t > 0.55 ? `rgba(190,235,255,${0.9 * t})` : `rgba(56,150,255,${0.75 * t})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * t, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'spark') {
       ctx.fillStyle = `rgba(255, ${190 + Math.floor(50 * t)}, 80, ${0.9 * t})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);

@@ -2,12 +2,23 @@
 // from hand-placed control points and answers track queries for physics,
 // AI steering and rendering.
 
+// Four circuits, each with its own shape, palette and scenery theme.
+// The theme drives the painted canvas: ground, asphalt, kerbs, edge
+// glow and the scenery family the renderer scatters around the track.
 export const TRACK_DEFS = [
   {
     id: 'bloom-circuit',
     name: 'Bloom Circuit',
     blurb: 'A flower-loop with two hairpins after fast petals',
+    difficulty: 'Medium',
     world: { width: 2200, height: 1700 },
+    theme: {
+      kind: 'day',
+      ground: '#3f9142', groundAlt: '#357c38', runoff: '#c9b18c',
+      asphalt: '#3a3f47', asphaltInner: '#424854',
+      kerbA: '#d64545', kerbB: '#f4f6f8', edgeGlow: null,
+      scenery: 'park', banner: '#1d2733', bannerText: '#ffd43b',
+    },
     // Control points trace a blooming flower: long petals, tight inner bends.
     points: [
       [1100, 210], [1420, 300], [1540, 560], [1400, 790], [1600, 1010],
@@ -18,12 +29,60 @@ export const TRACK_DEFS = [
   {
     id: 'serpent-coast',
     name: 'Serpent Coast',
-    blurb: 'Switchbacks along the shore, one long braking zone',
+    blurb: 'Sunset switchbacks along the shore, one long braking zone',
+    difficulty: 'Medium',
     world: { width: 2300, height: 1600 },
+    theme: {
+      kind: 'sunset',
+      ground: '#7a9a4e', groundAlt: '#6d8a44', runoff: '#e0c08a',
+      asphalt: '#4a4048', asphaltInner: '#554a52',
+      kerbA: '#e8590c', kerbB: '#ffe8cc', edgeGlow: null,
+      scenery: 'coast', banner: '#3b2340', bannerText: '#ffd8a8',
+    },
     points: [
       [280, 880], [520, 540], [920, 700], [1170, 390], [1520, 500],
       [1780, 800], [1620, 1150], [1220, 1040], [960, 1300], [600, 1190],
       [340, 1260],
+    ],
+  },
+  {
+    id: 'neon-night-gp',
+    name: 'Neon Night GP',
+    blurb: 'A glowing city circuit: fast kinks, lit edges, no mercy',
+    difficulty: 'Hard',
+    world: { width: 2300, height: 1700 },
+    theme: {
+      kind: 'night',
+      ground: '#12162b', groundAlt: '#0d1122', runoff: '#232946',
+      asphalt: '#1c2138', asphaltInner: '#252b47',
+      kerbA: '#22d3ee', kerbB: '#f0abfc', edgeGlow: '#22d3ee',
+      scenery: 'city', banner: '#0b0f24', bannerText: '#22d3ee',
+    },
+    // A city loop: long straights broken by sharp direction changes.
+    points: [
+      [420, 320], [980, 240], [1500, 360], [1880, 300], [1960, 700],
+      [1620, 880], [1840, 1180], [1500, 1420], [980, 1330], [700, 1490],
+      [360, 1280], [520, 920], [300, 640],
+    ],
+  },
+  {
+    id: 'canyon-run',
+    name: 'Canyon Run',
+    blurb: 'Desert hairpins between rock walls — brake early or scrape',
+    difficulty: 'Hard',
+    world: { width: 2200, height: 1750 },
+    theme: {
+      kind: 'desert',
+      ground: '#d9a45b', groundAlt: '#cf984f', runoff: '#e8c07a',
+      asphalt: '#5c4a3a', asphaltInner: '#6b5847',
+      kerbA: '#c2255c', kerbB: '#fff4e6', edgeGlow: null,
+      scenery: 'desert', banner: '#4a2c14', bannerText: '#ffe8cc',
+    },
+    // Tight zig-zag hairpins carved through a canyon floor.
+    points: [
+      [1050, 260], [1450, 420], [1250, 700], [1600, 900], [1380, 1180],
+      [1650, 1420], [1150, 1520], [900, 1280], [620, 1480], [420, 1180],
+      [700, 950], [460, 700], [720, 480], [620, 300],
     ],
   },
 ];
@@ -87,7 +146,33 @@ export function buildTrack(def) {
     for (let k = -6; k <= 6; k++) sum += raw[(i + k + count) % count];
     samples[i].curvature = sum / 13;
   }
-  return { def, samples, length, count, world: def.world };
+  const track = { def, samples, length, count, world: def.world, pads: [] };
+  track.pads = buildBoostPads(track);
+  return track;
+}
+
+// Nitro pads sit on the straights: walk the lap and drop a pad
+// wherever the road runs calm for a stretch, spaced apart so each
+// lap offers a handful of chances to refill the meter.
+function buildBoostPads(track) {
+  const pads = [];
+  // Five pads per lap: each snaps to the calmest spot near its
+  // target fraction of the lap, so every circuit gets straights
+  // worth boosting on without hand-placing them.
+  for (const frac of [0.12, 0.32, 0.52, 0.72, 0.9]) {
+    const target = Math.floor(track.count * frac);
+    let best = target;
+    let bestScore = Infinity;
+    for (let k = -70; k <= 70; k += 4) {
+      const idx = ((target + k) % track.count + track.count) % track.count;
+      let score = 0;
+      for (let j = 0; j < 24; j += 4) score = Math.max(score, Math.abs(sampleAt(track, idx + j).curvature));
+      if (score < bestScore) { bestScore = score; best = idx; }
+    }
+    const p = track.samples[best];
+    pads.push({ index: best, s: p.s, x: p.x, y: p.y, tx: p.tx, ty: p.ty, nx: p.nx, ny: p.ny });
+  }
+  return pads;
 }
 
 export function sampleAt(track, index) {

@@ -1,7 +1,7 @@
 // Race direction: grid placement, the start-light countdown, lap and
 // sector tracking, live positions, lap timing and the final standings.
 
-import { RACE_LAPS, PLAYER_CARS, AI_DRIVERS, AI_CAR_BASE } from './config.js';
+import { RACE_LAPS, PLAYER_CARS, AI_DRIVERS, AI_CAR_BASE, BOOST_MAX, BOOST_PAD_FILL } from './config.js';
 import { buildTrack, pointAtDistance } from './tracks.js';
 import { createCar, stepCarPhysics, resolveCarContact } from './physics.js';
 import { computeAiInput } from './ai.js';
@@ -22,6 +22,7 @@ export function createRace(trackDef, playerCarIndex, seed) {
   const player = createCar(playerSpec, { name: 'YOU', body: playerSpec.body, accent: playerSpec.accent, shape: playerSpec.shape, skill: 1, aggression: 0.5 });
   player.isPlayer = true;
   player.lineBias = 0;
+  player.wanderPhase = 0;
   cars.push(player);
 
   for (const driver of AI_DRIVERS) {
@@ -29,6 +30,7 @@ export function createRace(trackDef, playerCarIndex, seed) {
     const car = createCar(spec, driver);
     car.isPlayer = false;
     car.lineBias = (rng() - 0.5) * 36;
+    car.wanderPhase = rng() * Math.PI * 2;
     cars.push(car);
   }
 
@@ -130,6 +132,24 @@ function updatePositions(race) {
   race.standings = ranked;
 }
 
+// Nitro pads: driving over one tops up the meter. A per-car
+// cooldown stops the same pad paying out twice in one pass.
+function checkBoostPads(race, car) {
+  if (car.padCooldown > 0 || car.finished) return;
+  const s = race.track.samples[car.trackIndex].s;
+  for (const pad of race.track.pads) {
+    let ds = Math.abs(s - pad.s);
+    if (ds > race.track.length / 2) ds = race.track.length - ds;
+    if (ds < 34 && Math.abs(car.lateral) < 62) {
+      car.boost = Math.min(BOOST_MAX, car.boost + BOOST_PAD_FILL);
+      car.padCooldown = 2.5;
+      car.lastEvents.padPickup = true;
+      if (car.isPlayer) race.events.push({ type: 'padPickup' });
+      return;
+    }
+  }
+}
+
 export function stepRace(race, playerInput, dt) {
   race.events = [];
   if (race.phase === PHASE_COUNTDOWN) {
@@ -159,7 +179,10 @@ export function stepRace(race, playerInput, dt) {
       : computeAiInput(car, race.track, race, dt);
     const events = stepCarPhysics(car, input, dt, race.track, locked);
     car.lastEvents = events;
-    if (!locked) updateLapProgress(race, car);
+    if (!locked) {
+      updateLapProgress(race, car);
+      checkBoostPads(race, car);
+    }
   }
   for (let i = 0; i < race.cars.length; i++) {
     for (let j = i + 1; j < race.cars.length; j++) {

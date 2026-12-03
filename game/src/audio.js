@@ -85,6 +85,30 @@ export class SoundEngine {
     osc.stop(ctx.currentTime + seconds);
   }
 
+  // Nitro: a rising whoosh as the boost bites, a chirp on pad pickup.
+  boostWhoosh() {
+    if (!this.ctx || this.muted || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.1;
+    filter.frequency.setValueAtTime(500, ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(2600, ctx.currentTime + 0.35);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.09, ctx.currentTime + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.45);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    source.start();
+    source.stop(ctx.currentTime + 0.5);
+  }
+
+  padChime() { this.beep(1180, 0.12, 0.07); }
+
   countdownBeep() { this.beep(440, 0.16); }
   goBeep() { this.beep(880, 0.4, 0.11); }
   lapChime() { this.beep(660, 0.14); setTimeout(() => this.beep(990, 0.2), 90); }
